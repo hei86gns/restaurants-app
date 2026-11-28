@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { parsePastedText, type PasteParseResult } from "@/lib/pasteParser";
 
 export type PasteImportValues = {
@@ -15,6 +15,8 @@ export type PasteImportValues = {
 type Props = {
   values: PasteImportValues;
   onChange: (patch: Partial<PasteImportValues>) => void;
+  /** 共有メニューから渡された文章。あれば開いた時に自動で読み取る */
+  initialText?: string;
 };
 
 const chipBase =
@@ -26,9 +28,9 @@ const chipOff = "border-2 border-line bg-surface text-ink-soft";
  * インスタなどからコピーした文章を貼り付けると、
  * 住所・店名候補・ジャンルなどに振り分けて登録フォームへ入れるカード。
  */
-export function PasteImport({ values, onChange }: Props) {
+export function PasteImport({ values, onChange, initialText = "" }: Props) {
   const [open, setOpen] = useState(true);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [result, setResult] = useState<PasteParseResult | null>(null);
   const [notice, setNotice] = useState("");
 
@@ -61,6 +63,16 @@ export function PasteImport({ values, onChange }: Props) {
         : "店名や住所が見つかりませんでした。文章をそのまま貼り付けたか確認してください。"
     );
   }
+
+  // 共有メニューから文章付きで開かれたら、1回だけ自動で読み取る
+  const autoAnalyzed = useRef(false);
+  useEffect(() => {
+    if (autoAnalyzed.current || !initialText.trim()) return;
+    autoAnalyzed.current = true;
+    analyze(initialText);
+    // 初回表示のときだけ動かしたいので、依存配列は意図的に空にしている
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function pasteFromClipboard() {
     try {

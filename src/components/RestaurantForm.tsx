@@ -30,7 +30,19 @@ const labelClass = "mb-1.5 block text-[13px] font-bold text-ink";
 const cardClass =
   "rounded-2xl border-2 border-line bg-surface p-5 shadow-card space-y-5";
 
-export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
+type Props = {
+  restaurant?: Restaurant;
+  /** 共有メニュー（ショートカット）から渡された文章。開いた時に自動で読み取る */
+  initialText?: string;
+  /** 共有メニュー（ショートカット）から渡されたインスタのURL */
+  initialInstagramUrl?: string;
+};
+
+export function RestaurantForm({
+  restaurant,
+  initialText = "",
+  initialInstagramUrl = "",
+}: Props) {
   const { session } = useAuth();
   const router = useRouter();
   const isEdit = !!restaurant;
@@ -45,7 +57,10 @@ export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
   const [address, setAddress] = useState(restaurant?.address ?? "");
   const [websiteUrl, setWebsiteUrl] = useState(restaurant?.website_url ?? "");
   const [instagramUrl, setInstagramUrl] = useState(
-    restaurant?.instagram_url ?? ""
+    () =>
+      restaurant?.instagram_url ??
+      normalizeInstagramUrl(initialInstagramUrl) ??
+      ""
   );
   const [instagramNotice, setInstagramNotice] = useState("");
   const [memo, setMemo] = useState(restaurant?.memo ?? "");
@@ -60,6 +75,7 @@ export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
       })) ?? []
   );
 
+  const [photoNotice, setPhotoNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -79,14 +95,12 @@ export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
     }
   }
 
-  function handlePhotoAdd(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
+  function addPhotoFiles(files: File[]) {
     if (files.length === 0) return;
 
     const room = MAX_PHOTOS - photos.length;
     if (room <= 0) {
       setError(`写真は1店舗につき${MAX_PHOTOS}枚までです。`);
-      e.target.value = "";
       return;
     }
 
@@ -98,8 +112,35 @@ export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
 
     setPhotos((current) => [...current, ...added]);
     setError(files.length > room ? `写真は${MAX_PHOTOS}枚までのため、${room}枚だけ追加しました。` : "");
+  }
+
+  function handlePhotoAdd(e: React.ChangeEvent<HTMLInputElement>) {
+    addPhotoFiles(Array.from(e.target.files ?? []));
     // 同じファイルをもう一度選べるように入力欄を空にする
     e.target.value = "";
+  }
+
+  /** コピーした画像（スクショなど）を、アルバムを経由せずに写真として追加する */
+  async function pastePhotoFromClipboard() {
+    setPhotoNotice("");
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        const ext = type.split("/")[1] || "png";
+        files.push(new File([blob], `pasted-${Date.now()}.${ext}`, { type }));
+      }
+      if (files.length === 0) {
+        setPhotoNotice("コピーした画像がありません。先にスクショなどの画像をコピーしてください。");
+        return;
+      }
+      addPhotoFiles(files);
+    } catch {
+      setPhotoNotice("画像を貼り付けられませんでした。「写真を追加」から選んでください。");
+    }
   }
 
   function handlePhotoRemove(key: string) {
@@ -213,6 +254,7 @@ export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
             memo,
           }}
           onChange={handlePasteImport}
+          initialText={initialText}
         />
       )}
 
@@ -432,6 +474,21 @@ export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
               className="hidden"
             />
           </label>
+
+          <button
+            type="button"
+            onClick={pastePhotoFromClipboard}
+            disabled={photos.length >= MAX_PHOTOS}
+            className="mt-2 w-full rounded-xl border-2 border-line py-3 text-[13px] font-bold text-ink-soft transition-colors hover:bg-surface-alt disabled:opacity-40"
+          >
+            📋 コピーした画像を貼り付け
+          </button>
+
+          {photoNotice && (
+            <p className="mt-2 rounded-xl bg-surface-alt px-3.5 py-2.5 text-[12px] text-ink">
+              {photoNotice}
+            </p>
+          )}
 
           <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
             まとめて選べます。大きな写真は自動で縮小して保存します。
