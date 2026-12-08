@@ -7,6 +7,7 @@ import { deleteRestaurant, getRestaurant } from "@/lib/restaurants";
 import type { Restaurant } from "@/lib/types";
 import { RestaurantForm } from "@/components/RestaurantForm";
 import { PhotoGallery } from "@/components/PhotoGallery";
+import { ShareButton } from "@/components/ShareButton";
 
 const MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 
@@ -122,6 +123,19 @@ export default function RestaurantDetailPage() {
             {restaurant.memo}
           </p>
         </div>
+      )}
+
+      <ShareButton restaurant={restaurant} />
+
+      {restaurant.tabelog_url && (
+        <a
+          href={restaurant.tabelog_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-center gap-2 rounded-2xl border-2 border-line bg-surface py-3.5 text-[14px] font-bold text-ink shadow-card transition-colors hover:bg-surface-alt"
+        >
+          🍽️ 食べログで見る
+        </a>
       )}
 
       {restaurant.instagram_url && (

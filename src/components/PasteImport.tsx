@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { parsePastedText, type PasteParseResult } from "@/lib/pasteParser";
+import { normalizeTabelogUrl, type TabelogInfo } from "@/lib/tabelog";
+import { useAuth } from "@/components/AuthProvider";
 
 export type PasteImportValues = {
   name: string;
@@ -9,6 +11,7 @@ export type PasteImportValues = {
   genres: string[];
   websiteUrl: string;
   instagramUrl: string;
+  tabelogUrl: string;
   memo: string;
 };
 
@@ -24,20 +27,68 @@ const chipBase =
 const chipOn = "bg-lime font-bold text-ink";
 const chipOff = "border-2 border-line bg-surface text-ink-soft";
 
+/** 食べログの店情報を、画面の候補表示と同じ形にそろえる */
+function fromTabelog(info: TabelogInfo): PasteParseResult {
+  const infoLines = info.hours ? info.hours.split("\n").filter((l) => l.trim()) : [];
+  if (info.phone) infoLines.push(`TEL: ${info.phone}`);
+  return {
+    address: info.address,
+    nameCandidates: [info.name],
+    confidentName: info.name,
+    genres: info.genres,
+    websiteUrl: "",
+    instagramUrl: "",
+    infoLines,
+  };
+}
+
 /**
- * インスタなどからコピーした文章を貼り付けると、
+ * インスタなどからコピーした文章や、食べログのリンクを貼り付けると、
  * 住所・店名候補・ジャンルなどに振り分けて登録フォームへ入れるカード。
  */
 export function PasteImport({ values, onChange, initialText = "" }: Props) {
+  const { session } = useAuth();
   const [open, setOpen] = useState(true);
+  const [loading, setLoading] = useState(false);
+  /** いま表示している候補が食べログから来たものか */
+  const [fromTabelogPage, setFromTabelogPage] = useState(false);
   const [text, setText] = useState(initialText);
   const [result, setResult] = useState<PasteParseResult | null>(null);
   const [notice, setNotice] = useState("");
 
+  /** 食べログのリンクなら、サーバー経由でお店のページを読みに行く */
+  async function analyze(raw: string) {
+    const tabelogUrl = normalizeTabelogUrl(raw);
+    if (!tabelogUrl) {
+      applyResult(parsePastedText(raw));
+      return;
+    }
+
+    setLoading(true);
+    setNotice("食べログから読み込み中...");
+    try {
+      const res = await fetch(`/api/tabelog?url=${encodeURIComponent(tabelogUrl)}`, {
+        headers: session ? { Authorization: `Bearer ${session.access_token}` } : {},
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "読み込みに失敗しました。");
+      applyResult(fromTabelog(data as TabelogInfo), tabelogUrl);
+    } catch (err) {
+      // 読めなくても、リンクだけは保存できるようにしておく
+      if (!values.tabelogUrl.trim()) onChange({ tabelogUrl });
+      setResult(null);
+      setNotice(
+        `${err instanceof Error ? err.message : "読み込みに失敗しました。"} 食べログのリンクだけは入れておきました。`
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
   /** 読み取った結果を、まだ空の項目にだけ入れる（入力済みの内容は上書きしない） */
-  function analyze(raw: string) {
-    const parsed = parsePastedText(raw);
+  function applyResult(parsed: PasteParseResult, tabelogUrl = "") {
     setResult(parsed);
+    setFromTabelogPage(!!tabelogUrl);
 
     const patch: Partial<PasteImportValues> = {};
     if (!values.name.trim()) {
@@ -54,11 +105,14 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
     if (!values.instagramUrl.trim() && parsed.instagramUrl) {
       patch.instagramUrl = parsed.instagramUrl;
     }
+    if (!values.tabelogUrl.trim() && tabelogUrl) patch.tabelogUrl = tabelogUrl;
     onChange(patch);
 
     const found = parsed.address || parsed.nameCandidates.length > 0;
     setNotice(
-      found
+      tabelogUrl
+        ? "食べログから読み込みました。違っていたら下の候補で入れ替えられます。"
+        : found
         ? "読み取りました。下の候補をタップすると入れ替えられます。"
         : "店名や住所が見つかりませんでした。文章をそのまま貼り付けたか確認してください。"
     );
@@ -118,25 +172,35 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
         aria-expanded={open}
       >
         <span className="text-[15px] font-bold text-ink">
-          📋 インスタの文章から入力
+          📋 インスタ・食べログから入力
         </span>
         <span className="text-[13px] text-ink-soft">{open ? "閉じる" : "開く"}</span>
       </button>
 
       {open && (
         <div className="mt-4 space-y-4">
-          <ol className="list-decimal space-y-1 pl-5 text-[12px] leading-relaxed text-ink-soft">
-            <li>インスタの投稿をスクショする</li>
-            <li>写真アプリでスクショを開き、文字を長押し →「すべてを選択」→「コピー」</li>
-            <li>下のボタンを押す（または欄に貼り付けて「読み取る」）</li>
-          </ol>
+          <div className="space-y-2 text-[12px] leading-relaxed text-ink-soft">
+            <p>
+              <span className="font-bold text-ink">食べログ：</span>
+              お店のページで「共有」→「コピー」して、下のボタンを押す
+            </p>
+            <div>
+              <p className="font-bold text-ink">インスタ：</p>
+              <ol className="list-decimal space-y-1 pl-5">
+                <li>投稿をスクショする</li>
+                <li>写真アプリでスクショを開き、文字を長押し →「すべてを選択」→「コピー」</li>
+                <li>下のボタンを押す（または欄に貼り付けて「読み取る」）</li>
+              </ol>
+            </div>
+          </div>
 
           <button
             type="button"
             onClick={pasteFromClipboard}
-            className="w-full rounded-xl bg-blue py-3 text-[15px] font-bold text-white transition-colors hover:bg-blue-dark"
+            disabled={loading}
+            className="w-full rounded-xl bg-blue py-3 text-[15px] font-bold text-white transition-colors hover:bg-blue-dark disabled:opacity-60"
           >
-            コピーした文章を貼り付けて読み取る
+            {loading ? "読み込み中..." : "コピーした文章・リンクを貼り付けて読み取る"}
           </button>
 
           <div>
@@ -151,7 +215,7 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
               <button
                 type="button"
                 onClick={() => analyze(text)}
-                disabled={!text.trim()}
+                disabled={!text.trim() || loading}
                 className="flex-1 rounded-xl border-2 border-blue py-2 text-[13px] font-bold text-blue disabled:opacity-40"
               >
                 読み取る
@@ -252,9 +316,11 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
                 </div>
               )}
 
-              <p className="text-[12px] text-ink-soft">
-                📷 写真は、そのスクショを下の「写真を追加」から選んでください
-              </p>
+              {!fromTabelogPage && (
+                <p className="text-[12px] text-ink-soft">
+                  📷 写真は、そのスクショを下の「写真を追加」から選んでください
+                </p>
+              )}
             </div>
           )}
         </div>

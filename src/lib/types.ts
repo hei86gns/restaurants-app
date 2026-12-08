@@ -22,6 +22,8 @@ export type Restaurant = {
   website_url: string | null;
   /** 登録のもとになったインスタ投稿・リールのURL */
   instagram_url: string | null;
+  /** 食べログのお店ページのURL */
+  tabelog_url: string | null;
   memo: string | null;
   rating: number | null;
   created_at: string;
@@ -41,6 +43,7 @@ export type RestaurantInput = {
   google_maps_url: string | null;
   website_url: string | null;
   instagram_url: string | null;
+  tabelog_url: string | null;
   memo: string | null;
   rating: number | null;
 };

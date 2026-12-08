@@ -11,6 +11,7 @@ import {
 } from "@/lib/restaurants";
 import { collectAreas, guessAreaFromAddress } from "@/lib/area";
 import { normalizeInstagramUrl } from "@/lib/instagram";
+import { normalizeTabelogUrl } from "@/lib/tabelog";
 import { PasteImport, type PasteImportValues } from "@/components/PasteImport";
 import type { PhotoDraft, Restaurant, RestaurantStatus } from "@/lib/types";
 
@@ -63,6 +64,7 @@ export function RestaurantForm({
       ""
   );
   const [instagramNotice, setInstagramNotice] = useState("");
+  const [tabelogUrl, setTabelogUrl] = useState(restaurant?.tabelog_url ?? "");
   const [memo, setMemo] = useState(restaurant?.memo ?? "");
   const [rating, setRating] = useState<number>(restaurant?.rating ?? 0);
 
@@ -168,6 +170,7 @@ export function RestaurantForm({
     if (patch.genres !== undefined) setGenreText(patch.genres.join(", "));
     if (patch.websiteUrl !== undefined) setWebsiteUrl(patch.websiteUrl);
     if (patch.instagramUrl !== undefined) setInstagramUrl(patch.instagramUrl);
+    if (patch.tabelogUrl !== undefined) setTabelogUrl(patch.tabelogUrl);
     if (patch.memo !== undefined) setMemo(patch.memo);
   }
 
@@ -202,6 +205,13 @@ export function RestaurantForm({
       return;
     }
 
+    const trimmedTabelog = tabelogUrl.trim();
+    const normalizedTabelog = trimmedTabelog ? normalizeTabelogUrl(trimmedTabelog) : null;
+    if (trimmedTabelog && !normalizedTabelog) {
+      setError("食べログのURLの形が正しくありません。お店のページのリンクを貼り付けてください。");
+      return;
+    }
+
     setSaving(true);
     setError("");
 
@@ -217,6 +227,7 @@ export function RestaurantForm({
         google_maps_url: address ? buildGoogleMapsUrl(name, address) : null,
         website_url: websiteUrl || null,
         instagram_url: normalizedInstagram,
+        tabelog_url: normalizedTabelog,
         memo: memo || null,
         rating: rating || null,
       };
@@ -251,6 +262,7 @@ export function RestaurantForm({
             genres: genreList,
             websiteUrl,
             instagramUrl,
+            tabelogUrl,
             memo,
           }}
           onChange={handlePasteImport}
@@ -371,6 +383,21 @@ export function RestaurantForm({
             placeholder="https://..."
             className={inputClass}
           />
+        </div>
+
+        <div>
+          <label className={labelClass}>食べログURL</label>
+          <input
+            type="url"
+            inputMode="url"
+            value={tabelogUrl}
+            onChange={(e) => setTabelogUrl(e.target.value)}
+            placeholder="https://tabelog.com/..."
+            className={inputClass}
+          />
+          <p className="mt-1.5 text-[12px] text-ink-soft">
+            詳細画面から食べログを開いたり、人に共有したりできます
+          </p>
         </div>
 
         <div>
