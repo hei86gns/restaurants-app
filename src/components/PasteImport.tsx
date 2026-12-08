@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { parsePastedText, type PasteParseResult } from "@/lib/pasteParser";
-import { normalizeTabelogUrl, type TabelogInfo } from "@/lib/tabelog";
-import { useAuth } from "@/components/AuthProvider";
+import { parseTabelogShareText } from "@/lib/tabelog";
 
 export type PasteImportValues = {
   name: string;
@@ -27,62 +26,36 @@ const chipBase =
 const chipOn = "bg-lime font-bold text-ink";
 const chipOff = "border-2 border-line bg-surface text-ink-soft";
 
-/** 食べログの店情報を、画面の候補表示と同じ形にそろえる */
-function fromTabelog(info: TabelogInfo): PasteParseResult {
-  const infoLines = info.hours ? info.hours.split("\n").filter((l) => l.trim()) : [];
-  if (info.phone) infoLines.push(`TEL: ${info.phone}`);
-  return {
-    address: info.address,
-    nameCandidates: [info.name],
-    confidentName: info.name,
-    genres: info.genres,
-    websiteUrl: "",
-    instagramUrl: "",
-    infoLines,
-  };
-}
-
 /**
- * インスタなどからコピーした文章や、食べログのリンクを貼り付けると、
+ * インスタや食べログからコピーした文章を貼り付けると、
  * 住所・店名候補・ジャンルなどに振り分けて登録フォームへ入れるカード。
  */
 export function PasteImport({ values, onChange, initialText = "" }: Props) {
-  const { session } = useAuth();
   const [open, setOpen] = useState(true);
-  const [loading, setLoading] = useState(false);
   /** いま表示している候補が食べログから来たものか */
   const [fromTabelogPage, setFromTabelogPage] = useState(false);
   const [text, setText] = useState(initialText);
   const [result, setResult] = useState<PasteParseResult | null>(null);
   const [notice, setNotice] = useState("");
 
-  /** 食べログのリンクなら、サーバー経由でお店のページを読みに行く */
-  async function analyze(raw: string) {
-    const tabelogUrl = normalizeTabelogUrl(raw);
-    if (!tabelogUrl) {
+  function analyze(raw: string) {
+    const tabelog = parseTabelogShareText(raw);
+    if (!tabelog) {
       applyResult(parsePastedText(raw));
       return;
     }
-
-    setLoading(true);
-    setNotice("食べログから読み込み中...");
-    try {
-      const res = await fetch(`/api/tabelog?url=${encodeURIComponent(tabelogUrl)}`, {
-        headers: session ? { Authorization: `Bearer ${session.access_token}` } : {},
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "読み込みに失敗しました。");
-      applyResult(fromTabelog(data as TabelogInfo), tabelogUrl);
-    } catch (err) {
-      // 読めなくても、リンクだけは保存できるようにしておく
-      if (!values.tabelogUrl.trim()) onChange({ tabelogUrl });
-      setResult(null);
-      setNotice(
-        `${err instanceof Error ? err.message : "読み込みに失敗しました。"} 食べログのリンクだけは入れておきました。`
-      );
-    } finally {
-      setLoading(false);
-    }
+    applyResult(
+      {
+        address: tabelog.address,
+        nameCandidates: tabelog.name ? [tabelog.name] : [],
+        confidentName: tabelog.name,
+        genres: tabelog.genres,
+        websiteUrl: "",
+        instagramUrl: "",
+        infoLines: tabelog.phone ? [`TEL: ${tabelog.phone}`] : [],
+      },
+      tabelog.url
+    );
   }
 
   /** 読み取った結果を、まだ空の項目にだけ入れる（入力済みの内容は上書きしない） */
@@ -110,8 +83,10 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
 
     const found = parsed.address || parsed.nameCandidates.length > 0;
     setNotice(
-      tabelogUrl
-        ? "食べログから読み込みました。違っていたら下の候補で入れ替えられます。"
+      tabelogUrl && found
+        ? "食べログの文章から読み取りました。ジャンルは必要なら手で入れてください。"
+        : tabelogUrl
+        ? "食べログのリンクを入れました。店名は手で入れてください（「共有」→「コピー」の文章ごと貼ると店名・住所も入ります）。"
         : found
         ? "読み取りました。下の候補をタップすると入れ替えられます。"
         : "店名や住所が見つかりませんでした。文章をそのまま貼り付けたか確認してください。"
@@ -197,10 +172,9 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
           <button
             type="button"
             onClick={pasteFromClipboard}
-            disabled={loading}
-            className="w-full rounded-xl bg-blue py-3 text-[15px] font-bold text-white transition-colors hover:bg-blue-dark disabled:opacity-60"
+            className="w-full rounded-xl bg-blue py-3 text-[15px] font-bold text-white transition-colors hover:bg-blue-dark"
           >
-            {loading ? "読み込み中..." : "コピーした文章・リンクを貼り付けて読み取る"}
+            コピーした文章を貼り付けて読み取る
           </button>
 
           <div>
@@ -215,7 +189,7 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
               <button
                 type="button"
                 onClick={() => analyze(text)}
-                disabled={!text.trim() || loading}
+                disabled={!text.trim()}
                 className="flex-1 rounded-xl border-2 border-blue py-2 text-[13px] font-bold text-blue disabled:opacity-40"
               >
                 読み取る
@@ -301,7 +275,7 @@ export function PasteImport({ values, onChange, initialText = "" }: Props) {
               {result.infoLines.length > 0 && (
                 <div>
                   <p className="mb-1.5 text-[12px] font-bold text-ink">
-                    営業時間など
+                    営業時間・電話など
                   </p>
                   <p className="mb-2 whitespace-pre-line text-[12px] text-ink-soft">
                     {result.infoLines.join("\n")}
